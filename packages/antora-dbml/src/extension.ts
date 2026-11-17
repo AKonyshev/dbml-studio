@@ -20,6 +20,8 @@ import {
   type DbmlConfig,
   type Theme,
 } from "./config";
+import { createDescriber } from "./describe";
+import { scanDescriptionDirectives } from "./directives";
 import {
   findingMessage,
   runValidator,
@@ -61,8 +63,22 @@ interface MacroDsl {
   ) => void;
   createBlock: (parent: unknown, context: "pass", source: string) => unknown;
 }
+interface ReaderLike {
+  readLines: () => string[];
+  pushInclude: (
+    data: string[],
+    file?: string,
+    path?: string,
+    lineno?: number,
+    attributes?: Record<string, unknown>,
+  ) => unknown;
+}
+interface PreprocessorDsl {
+  process: (fn: (doc: unknown, reader: ReaderLike) => void) => void;
+}
 interface Registry {
   blockMacro: (definition: (this: MacroDsl) => void) => void;
+  preprocessor: (definition: (this: PreprocessorDsl) => void) => void;
 }
 
 const LOGGER = "antora-dbml";
@@ -106,6 +122,10 @@ export const createExtension = (vendorDir: string) =>
     const texts = new Map<string, string>();
     // Blocks that ended as an in-page error; `validate: error` counts them.
     let unresolved = 0;
+    // The same, for dbml-tables:: directives. They never enter `blocks`: a
+    // description that generated was already parsed and filtered.
+    let descriptionProblems = 0;
+    let missingDescriptionModels = 0;
 
     const isFile = (file: string): boolean => {
       try {
@@ -190,9 +210,66 @@ export const createExtension = (vendorDir: string) =>
       );
     };
 
+    const describeBlock = (
+      file: PageFile,
+      index: number,
+      target: string,
+      tables: string[] | null,
+      describe: ReturnType<typeof createDescriber>,
+    ): string[] => {
+      const current = loaded();
+      const page = pageId(file.src);
+      const where = `${page}, description block ${index}`;
+      const resolved = resolveModel(target);
+
+      if (!resolved.ok) {
+        missingDescriptionModels += 1;
+        logger.error(`${where}: ${resolved.problem}`);
+        return [`CAUTION: ${resolved.problem}`];
+      }
+
+      const modelFile = path.join(current.modelsDir, resolved.relative);
+
+      if (!isFile(modelFile)) {
+        const problem = `no model ${resolved.relative} in the models folder`;
+        missingDescriptionModels += 1;
+        logger.error(`${where}: ${problem}`);
+        return [`CAUTION: ${problem}`];
+      }
+
+      let text = texts.get(resolved.relative);
+      if (text === undefined) {
+        text = readFileSync(modelFile, "utf8");
+        texts.set(resolved.relative, text);
+      }
+
+      const answer = describe({
+        model: resolved.relative,
+        text,
+        tables,
+      });
+
+      if ("problem" in answer) {
+        descriptionProblems += 1;
+
+        if (current.validate === "error") {
+          logger.error(`${where}: ${answer.problem}`);
+        } else if (current.validate === "warn") {
+          logger.warn(`${where}: ${answer.problem}`);
+        }
+
+        return [`CAUTION: ${answer.problem}`];
+      }
+
+      return answer.asciidoc.split("\n");
+    };
+
     this.once("beforeProcess", ({ playbook, siteAsciiDocConfig }) => {
       // Throws ConfigError, which stops the build with its message.
       settings = readConfig(config, playbook.dir ?? process.cwd());
+      // One describer per build, so the child process is not started again for
+      // a model that a second page also describes.
+      const describe = createDescriber(vendorDir, settings.language);
 
       siteAsciiDocConfig.extensions = [
         ...(siteAsciiDocConfig.extensions ?? []),
@@ -214,6 +291,60 @@ export const createExtension = (vendorDir: string) =>
                 );
                 if (html.includes("<iframe")) hostEmitted = true;
                 return this.createBlock(parent, "pass", html);
+              });
+            });
+
+            registry.preprocessor(function () {
+              this.process((_doc, reader) => {
+                const lines = reader.readLines();
+                const scan = scanDescriptionDirectives(lines);
+                const byLine = new Map(
+                  scan.directives.map((directive) => [
+                    directive.lineIndex,
+                    directive,
+                  ]),
+                );
+                const malformedByLine = new Map(
+                  scan.malformed.map((entry) => [entry.lineIndex, entry]),
+                );
+                const page = pageId(file.src);
+                const out: string[] = [];
+                let descriptionIndex = 0;
+
+                lines.forEach((line, lineIndex) => {
+                  const malformed = malformedByLine.get(lineIndex);
+
+                  if (malformed !== undefined) {
+                    descriptionIndex += 1;
+                    logger.warn(
+                      `${page}, description block ${descriptionIndex}: malformed directive "${malformed.line.trim()}"`,
+                    );
+                    out.push(line);
+                    return;
+                  }
+
+                  const directive = byLine.get(lineIndex);
+
+                  if (directive === undefined) {
+                    out.push(line);
+                    return;
+                  }
+
+                  descriptionIndex += 1;
+                  out.push(
+                    "",
+                    ...describeBlock(
+                      file,
+                      descriptionIndex,
+                      directive.target,
+                      directive.tables,
+                      describe,
+                    ),
+                    "",
+                  );
+                });
+
+                reader.pushInclude(out, undefined, undefined, 1, {});
               });
             });
           },
@@ -244,11 +375,21 @@ export const createExtension = (vendorDir: string) =>
       // Checked before the early return below: a site whose only blocks are
       // broken must fail too. Antora's default failure level is `fatal`, so a
       // logged error alone would not fail the build that asked for exactly that.
-      if (current.validate === "error" && problems + unresolved > 0) {
+      if (
+        current.validate === "error" &&
+        problems + unresolved + descriptionProblems + missingDescriptionModels >
+          0
+      ) {
         const parts: string[] = [];
         if (problems > 0) parts.push(`${problems} problem(s) in DBML models`);
         if (unresolved > 0)
           parts.push(`${unresolved} block(s) without a model`);
+        if (descriptionProblems > 0)
+          parts.push(`${descriptionProblems} problem(s) in DBML descriptions`);
+        if (missingDescriptionModels > 0)
+          parts.push(
+            `${missingDescriptionModels} description block(s) without a model`,
+          );
         throw new Error(
           `antora-dbml: ${parts.join(" and ")} (validate: error)`,
         );

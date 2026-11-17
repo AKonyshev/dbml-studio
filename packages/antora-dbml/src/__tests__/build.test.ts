@@ -77,6 +77,8 @@ afterAll(() => {
 interface Site {
   pages: Record<string, string>;
   models: Record<string, string>;
+  attachments?: Record<string, string>;
+  asciidocAttributes?: Record<string, string>;
   settings?: Record<string, unknown>;
 }
 
@@ -107,6 +109,17 @@ const build = (site: Site): BuildResult => {
     });
     writeFileSync(path.join(root, "models", name), text);
   }
+  const attachments = path.join(
+    content,
+    "docs",
+    "modules",
+    "ROOT",
+    "attachments",
+  );
+  for (const [name, text] of Object.entries(site.attachments ?? {})) {
+    mkdirSync(path.dirname(path.join(attachments, name)), { recursive: true });
+    writeFileSync(path.join(attachments, name), text);
+  }
   mkdirSync(path.join(root, "models"), { recursive: true });
   cpSync(path.join(FIXTURES, "ui"), path.join(root, "ui"), { recursive: true });
 
@@ -133,6 +146,9 @@ const build = (site: Site): BuildResult => {
         sources: [{ url: "./content", start_path: "docs", branches: "HEAD" }],
       },
       ui: { bundle: { url: "./ui" } },
+      ...(site.asciidocAttributes === undefined
+        ? {}
+        : { asciidoc: { attributes: site.asciidocAttributes } }),
       antora: { extensions: [extension] },
       output: { dir: "./public" },
       runtime: { log: { format: "json" } },
@@ -365,5 +381,40 @@ describe("a site with dbml:: blocks", () => {
 
     expect(site.result.status).not.toBe(0);
     expect(site.result.stdout + site.result.stderr).toContain("set `models`");
+  });
+});
+
+describe("a site with dbml-tables:: directives", () => {
+  it("replaces the directive with a native table reference", () => {
+    const site = build({
+      pages: { "a.adoc": "= A\n\n== Description\n\ndbml-tables::shop[]\n" },
+      models: { "shop.dbml": "Table shop_order {\n  id int\n}\n" },
+      asciidocAttributes: { "table-caption": "Table" },
+    });
+
+    expect(site.result.status).toBe(0);
+
+    const page = site.read("docs/a.html");
+
+    expect(page).toContain('<h3 id="_shop_order">');
+    expect(page).toContain(
+      '<caption class="title">Table 1. An order</caption>',
+    );
+    expect(page).toContain(
+      '<caption class="title">Table 2. No description</caption>',
+    );
+    expect(page).toContain('<h4 id="_relations">');
+    expect(page).toContain('<h4 id="_relations_2">');
+    expect(page).not.toContain("dbml-tables::");
+  });
+
+  it("ships no frame for a site that only has descriptions", () => {
+    const site = build({
+      pages: { "a.adoc": "= A\n\ndbml-tables::shop[]\n" },
+      models: { "shop.dbml": "Table shop_order {\n  id int\n}\n" },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.has("_dbml")).toBe(false);
   });
 });
