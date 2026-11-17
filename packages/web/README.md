@@ -116,6 +116,34 @@ whole model. Standard output, one JSON object:
   could not run. That is different from the models being fine, and a caller
   must not report it as such.
 
+A job may instead ask for the table-reference section, which the Antora build
+puts under a page's `dbml-tables::` directive:
+
+```json
+{
+  "command": "describe",
+  "model": "…",
+  "text": "…",
+  "tables": null,
+  "language": "ru"
+}
+```
+
+Standard output, one JSON object:
+
+```json
+{ "asciidoc": "…" }
+```
+
+or, when the model cannot be described,
+
+```json
+{ "problem": "…" }
+```
+
+`tables` has the same meaning as in a validation block, `language` is one of
+`en`, `ru` or `zh-cn`, and a job without `command` stays a validation job.
+
 #### The frame's query
 
 `embed.html` reads its first state from the query string:
