@@ -443,6 +443,7 @@ describe("dbml-tables:: edge cases", () => {
     ["====", "===="],
     ["////", "////"],
     ["```", "```"],
+    ["```asciidoc", "```"],
   ])("does not expand a directive inside a %p block", (open, close) => {
     const site = build({
       pages: {
@@ -452,7 +453,41 @@ describe("dbml-tables:: edge cases", () => {
     });
 
     expect(site.result.status).toBe(0);
-    expect(site.read("docs/a.html")).not.toContain('<h3 id="_shop_order">');
+    const page = site.read("docs/a.html");
+
+    expect(page).not.toContain('<h3 id="_shop_order">');
+    // A comment block keeps nothing; every other block renders the example.
+    if (!open.startsWith("////")) {
+      expect(page).toContain("dbml-tables::shop[]");
+    }
+    expect(page).not.toMatch(/<pre[^>]*>[\s\S]*=== shop\.order/);
+  });
+
+  it("expands a directive after a language-tagged fence example", () => {
+    const site = build({
+      pages: {
+        "a.adoc": [
+          "= A",
+          "",
+          "```asciidoc",
+          "dbml-tables::shop[]",
+          "```",
+          "",
+          "== Description",
+          "",
+          "dbml-tables::shop[]",
+          "",
+        ].join("\n"),
+      },
+      models: { "shop.dbml": MODEL_FILE },
+    });
+
+    expect(site.result.status).toBe(0);
+    const page = site.read("docs/a.html");
+
+    expect((page.match(/<h3 id=/g) ?? []).length).toBe(2);
+    expect(page).toContain("dbml-tables::shop[]");
+    expect(page).not.toMatch(/<pre[^>]*>[\s\S]*=== shop\.order/);
   });
 
   it("honours conditionals", () => {

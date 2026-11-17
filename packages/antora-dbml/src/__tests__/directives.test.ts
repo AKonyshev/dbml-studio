@@ -84,12 +84,40 @@ describe("scanDescriptionDirectives", () => {
     ["____", "____"],
     ["--", "--"],
     ["```", "```"],
-    ["~~~", "~~~"],
+    ["```asciidoc", "```"],
   ])("does not see a directive inside a %p block", (open, close) => {
     expect(
       scanDescriptionDirectives([open, "dbml-tables::shop[]", close])
         .directives,
     ).toEqual([]);
+  });
+
+  it("sees a directive after a language-tagged fence", () => {
+    expect(
+      scanDescriptionDirectives([
+        "```asciidoc",
+        "text",
+        "```",
+        "dbml-tables::shop[]",
+      ]),
+    ).toEqual({
+      directives: [{ lineIndex: 3, target: "shop", tables: null }],
+      malformed: [],
+    });
+  });
+
+  it("does not treat a tilde run as a block", () => {
+    expect(
+      scanDescriptionDirectives(["~~~", "dbml-tables::shop[]", "~~~"])
+        .directives,
+    ).toEqual([{ lineIndex: 1, target: "shop", tables: null }]);
+  });
+
+  it("does not treat a thematic break as a block", () => {
+    expect(
+      scanDescriptionDirectives(["---", "dbml-tables::shop[]", "---"])
+        .directives,
+    ).toEqual([{ lineIndex: 1, target: "shop", tables: null }]);
   });
 
   it("sees a directive after a closed block", () => {

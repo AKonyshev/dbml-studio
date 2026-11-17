@@ -2,7 +2,8 @@ import { mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { ConfigError, readConfig } from "../config";
+import { SUPPORTED_LOCALES } from "../../../json-table-schema-visualizer/src/i18n/resolveLocale";
+import { ConfigError, readConfig, SUPPORTED_LANGUAGES } from "../config";
 
 let dir = "";
 
@@ -89,6 +90,10 @@ describe("readConfig", () => {
     expect(() =>
       readConfig({ models: "models", theme: { mode: "dark" } }, dir),
     ).toThrow('theme must be light or dark, not {"mode":"dark"}');
+  });
+
+  it("keeps the language list equal to the viewer's locales", () => {
+    expect(SUPPORTED_LANGUAGES).toEqual([...SUPPORTED_LOCALES]);
   });
 
   it("defaults the language to English", () => {
