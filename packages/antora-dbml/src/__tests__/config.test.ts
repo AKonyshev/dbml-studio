@@ -22,6 +22,7 @@ describe("readConfig", () => {
       height: 500,
       theme: null,
       validate: "warn",
+      language: "en",
     });
   });
 
@@ -90,10 +91,34 @@ describe("readConfig", () => {
     ).toThrow('theme must be light or dark, not {"mode":"dark"}');
   });
 
+  it("defaults the language to English", () => {
+    expect(readConfig({ models: "models" }, dir).language).toBe("en");
+  });
+
+  it("accepts the three supported languages", () => {
+    for (const language of ["en", "ru", "zh-cn"]) {
+      expect(readConfig({ models: "models", language }, dir).language).toBe(
+        language,
+      );
+    }
+  });
+
+  it("refuses an unsupported language by name", () => {
+    expect(() => readConfig({ models: "models", language: "fr" }, dir)).toThrow(
+      /language must be en, ru or zh-cn/,
+    );
+  });
+
   // A typo in a key would otherwise be a setting silently not applied.
   it("refuses a key it does not know, by name", () => {
     expect(() => readConfig({ models: "models", hieght: 600 }, dir)).toThrow(
       /hieght/,
+    );
+  });
+
+  it("keeps the unknown-setting message in step", () => {
+    expect(() => readConfig({ models: "models", nope: 1 }, dir)).toThrow(
+      /models, height, theme, validate and language/,
     );
   });
 });
