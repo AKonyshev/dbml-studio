@@ -418,3 +418,190 @@ describe("a site with dbml-tables:: directives", () => {
     expect(site.has("_dbml")).toBe(false);
   });
 });
+
+describe("dbml-tables:: edge cases", () => {
+  const MODEL_FILE = "Table shop_order {\n  id int\n}\n";
+
+  it("expands a directive inside an attachment include", () => {
+    const site = build({
+      pages: {
+        "a.adoc": "= A\n\ninclude::attachment$/description.adoc[]\n",
+      },
+      models: { "shop.dbml": MODEL_FILE },
+      attachments: {
+        "description.adoc": "== Description\n\ndbml-tables::shop[]\n",
+      },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).toContain('<h3 id="_shop_order">');
+  });
+
+  it.each([
+    ["----", "----"],
+    ["....", "...."],
+    ["====", "===="],
+    ["////", "////"],
+    ["```", "```"],
+  ])("does not expand a directive inside a %p block", (open, close) => {
+    const site = build({
+      pages: {
+        "a.adoc": `= A\n\n${open}\ndbml-tables::shop[]\n${close}\n`,
+      },
+      models: { "shop.dbml": MODEL_FILE },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).not.toContain('<h3 id="_shop_order">');
+  });
+
+  it("honours conditionals", () => {
+    const site = build({
+      pages: {
+        "a.adoc": [
+          "= A",
+          "",
+          "ifdef::nope[]",
+          "dbml-tables::shop[]",
+          "endif::[]",
+          "",
+          "ifdef::yes[]",
+          "dbml-tables::shop[]",
+          "endif::[]",
+          "",
+        ].join("\n"),
+      },
+      models: { "shop.dbml": MODEL_FILE },
+      asciidocAttributes: { yes: "" },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect((site.read("docs/a.html").match(/<h3 id=/g) ?? []).length).toBe(2);
+  });
+
+  it("warns about a malformed directive and leaves it as text", () => {
+    const site = build({
+      pages: { "a.adoc": "= A\n\ndbml-tables::shop\n" },
+      models: { "shop.dbml": MODEL_FILE },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).toContain("dbml-tables::shop");
+    expect(site.read("docs/a.html")).not.toContain("<h3 id=");
+    expect(
+      logLines(site).some(
+        (entry) =>
+          entry.msg.includes("description block 1: malformed directive") &&
+          entry.level === "warn",
+      ),
+    ).toBe(true);
+  });
+
+  it("puts a caution and an error log in place of a missing model", () => {
+    const site = build({
+      pages: { "a.adoc": "= A\n\ndbml-tables::nope[]\n" },
+      models: {},
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).toContain("admonitionblock caution");
+    expect(site.read("docs/a.html")).toContain(
+      "no model nope.dbml in the models folder",
+    );
+    expect(
+      logLines(site).some(
+        (entry) =>
+          entry.msg.includes(
+            "docs:ROOT:a.adoc, description block 1: no model nope.dbml",
+          ) && entry.level === "error",
+      ),
+    ).toBe(true);
+  });
+
+  it("puts a caution for an unresolved tables= name", () => {
+    const site = build({
+      pages: { "a.adoc": '= A\n\ndbml-tables::shop[tables="ordre"]\n' },
+      models: { "shop.dbml": MODEL_FILE },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).toContain("admonitionblock caution");
+    expect(site.read("docs/a.html")).toContain("ordre");
+    expect(
+      logLines(site).some(
+        (entry) =>
+          entry.msg.includes("description block 1") && entry.level === "warn",
+      ),
+    ).toBe(true);
+  });
+
+  it("fails with validate: error on a broken description-only model", () => {
+    const site = build({
+      pages: { "a.adoc": "= A\n\ndbml-tables::bad[]\n" },
+      models: { "bad.dbml": "BROKEN" },
+      settings: { validate: "error" },
+    });
+
+    expect(site.result.status).not.toBe(0);
+    expect(site.result.stdout + site.result.stderr).toContain(
+      "1 problem(s) in DBML descriptions",
+    );
+  });
+
+  it("reports a broken description once", () => {
+    const site = build({
+      pages: { "a.adoc": "= A\n\ndbml-tables::bad[]\n" },
+      models: { "bad.dbml": "BROKEN" },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).toContain("the model is BROKEN");
+    expect(
+      logLines(site).filter((entry) => entry.msg.includes("BROKEN")),
+    ).toHaveLength(1);
+  });
+
+  it("draws the caution but logs nothing with validate: false", () => {
+    const site = build({
+      pages: { "a.adoc": "= A\n\ndbml-tables::bad[]\n" },
+      models: { "bad.dbml": "BROKEN" },
+      settings: { validate: false },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).toContain("the model is BROKEN");
+    expect(site.result.stdout + site.result.stderr).not.toContain("BROKEN");
+  });
+
+  it("passes the configured language to the job", () => {
+    const ru = build({
+      pages: { "a.adoc": "= A\n\ndbml-tables::shop[]\n" },
+      models: { "shop.dbml": MODEL_FILE },
+      settings: { language: "ru" },
+    });
+    const en = build({
+      pages: { "a.adoc": "= A\n\ndbml-tables::shop[]\n" },
+      models: { "shop.dbml": MODEL_FILE },
+    });
+
+    expect(ru.read("docs/a.html")).toContain("Language ru");
+    expect(en.read("docs/a.html")).toContain("Language en");
+  });
+
+  it("renders a diagram and a description on one page", () => {
+    const site = build({
+      pages: {
+        "a.adoc":
+          "= A\n\n== Diagram\n\ndbml::shop[]\n\n== Description\n\ndbml-tables::shop[]\n",
+      },
+      models: { "shop.dbml": MODEL_FILE },
+    });
+
+    const page = site.read("docs/a.html");
+
+    expect(page).toContain("<iframe");
+    expect(site.has("_dbml/embed.html")).toBe(true);
+    expect((page.match(/frame-host\.js/g) ?? []).length).toBe(1);
+    expect(page).toContain('<h3 id="_shop_order">');
+  });
+});

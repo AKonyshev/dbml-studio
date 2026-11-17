@@ -9,6 +9,13 @@ process.stdin.on("end", () => {
       return;
     }
 
+    if (String(job.tables).includes("ordre")) {
+      process.stdout.write(
+        JSON.stringify({ problem: "Table not found: ordre" }),
+      );
+      return;
+    }
+
     const tables = [
       ["shop.order", "An order", "Primary key"],
       ["shop.order_item", "No description", ""],
