@@ -3,6 +3,14 @@
 The MkDocs plugin's own history. The version is `pyproject.toml`'s; the format
 is [Keep a Changelog](http://keepachangelog.com/).
 
+## [0.1.2] - 2026-12-10
+
+### Fixed
+
+- DBML diagrams render when `docs_dir` is outside the folder containing
+  `mkdocs.yml`. Relative `model:` paths still start at the Markdown file's
+  folder, including on nested pages with directory URLs.
+
 ## [0.1.1] - 2026-10-07
 
 ### Fixed
