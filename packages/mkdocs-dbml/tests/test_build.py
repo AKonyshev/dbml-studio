@@ -1,7 +1,10 @@
 import logging
 import os
+import re
 import textwrap
+from html import unescape
 from pathlib import Path
+from urllib.parse import parse_qs, unquote, urljoin, urlsplit
 
 import pytest
 from mkdocs.commands.build import build
@@ -148,6 +151,36 @@ def test_a_nested_page_climbs_to_the_frame(site):
         'src="../../_dbml/embed.html?model=models%2Fmodels%2Fext.dbml&amp;theme=light"'
         in html
     )
+
+
+@pytest.mark.parametrize("excluded", [False, True])
+def test_a_nested_page_can_embed_a_model_from_a_separate_docs_dir(site, excluded):
+    section = "product/Модули/Экспертиза статьи"
+    docs = site.parent / "content"
+    write(docs / section / "Схема.md", "```dbml\nmodel: local.dbml\n```\n")
+    write(docs / section / "local.dbml", MODEL)
+    with (site / "mkdocs.yml").open("a", encoding="utf-8") as config:
+        config.write("docs_dir: ../content\n")
+        if excluded:
+            config.write("exclude_docs: '**/*.dbml'\n")
+
+    out = build_site(site, strict=True)
+    page_path = f"{section}/Схема/"
+    page = (out / page_path / "index.html").read_text(encoding="utf-8")
+    src = re.search(r'<iframe\b[^>]*\bsrc="([^"]+)"', page)
+    assert src is not None
+    frame_url = urljoin(f"https://example.test/handbook/{page_path}", unescape(src[1]))
+    frame = urlsplit(frame_url)
+    assert frame.path == "/handbook/_dbml/embed.html"
+    model = parse_qs(frame.query)["model"][0]
+    model_path = f"{section}/local.dbml"
+    if excluded:
+        assert not (out / model_path).exists()
+        model_path = "_dbml/docs-models/" + model_path
+    assert (
+        unquote(urlsplit(urljoin(frame_url, model)).path) == f"/handbook/{model_path}"
+    )
+    assert (out / model_path).read_text() == MODEL
 
 
 def test_without_directory_urls_the_climb_is_one_shorter(site):
