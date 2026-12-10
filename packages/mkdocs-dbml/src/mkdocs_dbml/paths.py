@@ -2,12 +2,12 @@
 
 A leading `/` starts at the docs root; anything else starts at the page's own
 folder. `..` is allowed — models often sit beside the documentation rather than
-inside it — but nothing may leave the folder `mkdocs.yml` is in: a page's block
-must not be able to read an arbitrary file on the build machine.
+inside it. A model must resolve inside `docs_dir` or the folder containing
+`mkdocs.yml` so a page cannot read arbitrary files on the build machine.
 
 A model the site will not otherwise have — outside docs_dir, or inside it but
 excluded from the site (`exclude_docs:`, or a dot-folder such as `.models/`) —
-is copied by the plugin under `_dbml/models/`.
+is copied by the plugin under `_dbml/models/` or `_dbml/docs-models/`.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 EXTERNAL_PREFIX = "_dbml/models/"
+DOCS_MODELS_PREFIX = "_dbml/docs-models/"
 
 
 @dataclass(frozen=True)
@@ -53,21 +54,29 @@ def resolve_model(
     # of it is judged by where it actually leads.
     candidate = (base / written.lstrip("/")).resolve()
 
-    if not candidate.is_relative_to(project):
+    in_docs = (
+        candidate.relative_to(docs).as_posix()
+        if candidate.is_relative_to(docs)
+        else None
+    )
+    if candidate.is_relative_to(project):
+        shown = candidate.relative_to(project).as_posix()
+        copy_prefix = EXTERNAL_PREFIX
+    elif in_docs is not None:
+        shown = in_docs
+        copy_prefix = DOCS_MODELS_PREFIX
+    else:
         return PathError(
-            f"`{written}` points outside the project, which a page may not reach"
+            f"`{written}` points outside the project and docs_dir, which a page may not reach"
         )
 
-    shown = candidate.relative_to(project).as_posix()
     if not candidate.is_file():
         return PathError(f"no model at `{shown}` (from `{written}`)")
 
-    if candidate.is_relative_to(docs):
-        in_docs = candidate.relative_to(docs).as_posix()
-        if served(in_docs):
-            # MkDocs copies it into the site itself, at the same relative path.
-            return ResolvedModel(candidate, in_docs, external=False)
-    return ResolvedModel(candidate, EXTERNAL_PREFIX + shown, external=True)
+    if in_docs is not None and served(in_docs):
+        # MkDocs copies it into the site itself, at the same relative path.
+        return ResolvedModel(candidate, in_docs, external=False)
+    return ResolvedModel(candidate, copy_prefix + shown, external=True)
 
 
 class ExternalModels:

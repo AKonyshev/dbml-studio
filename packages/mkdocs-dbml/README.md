@@ -29,7 +29,8 @@ height: 600
 - **`model`** — the `.dbml` file to draw. A leading `/` starts at the docs
   root (`docs_dir`); anything else starts at the current page's own folder.
   `..` is allowed, for a model that lives beside the documentation rather than
-  inside it.
+  inside it. The model must resolve inside `docs_dir` or the folder containing
+  `mkdocs.yml`. The generated page URL does not affect this lookup.
 - **`tables`** — a slice of the schema, comma-separated or as a YAML list.
   Both full (`shop.order`) and short (`order`) names work, as long as a
   short name is unambiguous in the file.
@@ -96,14 +97,17 @@ diagram opens in the theme the block or the config names, or light by default.
 The diagram frame and the host script go into `_dbml/` at the site root. A
 `docs_dir` file at one of their paths — `_dbml/embed.html`, say — fails the
 build. A `docs_dir` file at the path a copied model needs, under
-`_dbml/models/`, refuses only the block naming that model: it shows an error in
-the page and warns in the log.
+`_dbml/models/` or `_dbml/docs-models/`, refuses only the block naming that
+model: it shows an error in the page and warns in the log.
 
 A model outside `docs_dir` is copied to
 `_dbml/models/<path from mkdocs.yml's folder>`, and so is a model inside
 `docs_dir` that MkDocs leaves out of the site — under `exclude_docs:`, or in a
 dot-folder such as `.models/`, which MkDocs excludes by default. Any other
 model inside `docs_dir` is left where MkDocs already copies it.
+When a model that MkDocs leaves out is under `docs_dir` but outside the folder
+containing `mkdocs.yml`, the plugin copies it to
+`_dbml/docs-models/<path from docs_dir>`.
 
 ## Known limits
 
