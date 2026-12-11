@@ -1,4 +1,4 @@
-import { Parser, type CompilerDiagnostic } from "@dbml/core";
+import { Parser, type CompilerDiagnostic, type RawDatabase } from "@dbml/core";
 import { DiagnosticError } from "shared/types/diagnostic";
 
 import { applyMetaInfoToSchema, extractMetaInfo } from "./utils/metainfo";
@@ -14,9 +14,23 @@ export { upsertMetaInfoInDbml } from "./utils/metainfo";
 export { METAINFO_END, METAINFO_START } from "./utils/metainfo";
 export type { TableCoordEntry } from "./utils/metainfo";
 
+const parseRawSchema = (dbmlCode: string): RawDatabase => {
+  try {
+    return Parser.parseDBMLToJSON(dbmlCode);
+  } catch (legacyError) {
+    // The v2 grammar accepts PostgreSQL index methods such as GIN.
+    try {
+      return Parser.parseDBMLToJSONv2(dbmlCode);
+    } catch {
+      // Keep the existing editor diagnostic when both parsers reject the input.
+      throw legacyError;
+    }
+  }
+};
+
 export const parseDBMLToJSON = (dbmlCode: string): JSONTableSchema => {
   try {
-    const rawParsedSchema = Parser.parseDBMLToJSON(dbmlCode);
+    const rawParsedSchema = parseRawSchema(dbmlCode);
     validateSchema(rawParsedSchema);
     const schema = dbmlSchemaToJSONTableSchema(rawParsedSchema);
     const metaInfo = extractMetaInfo(dbmlCode);
