@@ -3,6 +3,16 @@ import path from "node:path";
 
 export type Theme = "light" | "dark";
 export type ValidateMode = "warn" | "error" | "off";
+export type Language = "en" | "ru" | "zh-cn";
+
+/**
+ * The locales the generated text can be written in. Kept here rather than
+ * imported from the viewer: the extension has no runtime dependencies, and a
+ * dependency on the visualizer would drag React and Konva into every install.
+ * `packages/json-table-schema-visualizer/src/i18n/resolveLocale.ts`
+ * (`SUPPORTED_LOCALES`) is the source of truth; a test keeps the two equal.
+ */
+export const SUPPORTED_LANGUAGES: readonly Language[] = ["en", "ru", "zh-cn"];
 
 export interface DbmlConfig {
   /** Absolute path of the folder the blocks' models are read from. */
@@ -11,6 +21,8 @@ export interface DbmlConfig {
   /** `null`: no site-wide theme; a block's own, else light. */
   theme: Theme | null;
   validate: ValidateMode;
+  /** The language of the generated table-description labels. */
+  language: Language;
 }
 
 /** A playbook entry this extension cannot run with. Stops the build. */
@@ -25,6 +37,7 @@ const KNOWN_KEYS = new Set([
   "height",
   "theme",
   "validate",
+  "language",
   "id",
   "enabled",
 ]);
@@ -48,7 +61,7 @@ export const readConfig = (
   const unknown = Object.keys(raw).filter((key) => !KNOWN_KEYS.has(key));
   if (unknown.length > 0) {
     fail(
-      `unknown setting ${unknown.join(", ")}; the settings are models, height, theme and validate`,
+      `unknown setting ${unknown.join(", ")}; the settings are models, height, theme, validate and language`,
     );
   }
 
@@ -95,5 +108,18 @@ export const readConfig = (
     );
   }
 
-  return { modelsDir, height, theme, validate };
+  let language: Language = "en";
+  if (raw.language !== undefined) {
+    if (
+      typeof raw.language !== "string" ||
+      !SUPPORTED_LANGUAGES.includes(raw.language as Language)
+    ) {
+      fail(
+        `language must be en, ru or zh-cn, not ${describeValue(raw.language)}`,
+      );
+    }
+    language = raw.language as Language;
+  }
+
+  return { modelsDir, height, theme, validate, language };
 };

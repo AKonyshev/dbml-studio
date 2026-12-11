@@ -1,7 +1,8 @@
 # antora-dbml
 
 A `dbml::` block in an Antora page becomes an interactive entity-relationship
-diagram. The diagram frame from [DBML
+diagram, and a `dbml-tables::` directive below it becomes the textual table
+reference generated from the same model. The diagram frame from [DBML
 Studio](https://github.com/AKonyshev/dbml-studio) ships inside the package, so
 neither building nor reading the site needs the network.
 
@@ -61,6 +62,7 @@ antora:
       height: 500 # default for every block
       theme: dark # unset: a block's own, else light
       validate: true # true (default), false, or error
+      language: en # labels for generated descriptions: en (default), ru, zh-cn
 ```
 
 - **`models`** — required. The folder the blocks' models are read from. It
@@ -70,14 +72,65 @@ antora:
 - **`theme`** — `light` or `dark`. Every diagram opens in it unless its block
   names its own. Left unset, a block without a `theme` opens light.
 - **`validate`** — `true` (the default), `false` or `error`; see below.
+- **`language`** — the language of the labels generated for `dbml-tables::`
+  (`en` by default, or `ru` / `zh-cn`). It does not change the diagram; the
+  frame follows the reader's browser.
 
 A setting this extension does not know, or one with a value it cannot use,
 stops the build with a message naming it.
 
+## Table descriptions
+
+`dbml-tables::` replaces itself with the same section the viewer's Export →
+AsciiDoc produces: an `### schema.table` heading per table, the table's `Note`
+as the caption, a three-column Name/Type/Description table from the fields, and
+a `#### Relations:` list. The generated text is static HTML, so site search,
+printing and anchors work as they do for manually written pages.
+
+Write the section heading and any prose, then put the directive in its own
+block, separated from paragraphs by a blank line. It fills the section body.
+
+```asciidoc
+== Table reference
+
+dbml-tables::shop[]
+```
+
+The real Devzone pages keep that section in an attachment, and after the change
+the page itself is untouched:
+
+```asciidoc
+# pages/shop.adoc
+== Diagram
+dbml::shop[]
+include::attachment$/shop-description.adoc[]
+```
+
+```asciidoc
+# attachments/shop-description.adoc
+== Table reference
+
+dbml-tables::shop[]
+```
+
+- **target** — the same model path rules as `dbml::`; `.dbml` is added when the
+  target does not end in it.
+- **`tables`** — an optional slice, with the same full/short-name rules as
+  `dbml::`. Quote a list, for example `tables="orders, customers"`.
+- A missing model, a model path outside the configured folder, a parse error,
+  or an unresolved `tables=` name puts a caution block in place of the
+  description. Missing models and paths outside the folder always log an error.
+  Parse and table-selection errors follow `validate`. With `validate: error`
+  any of these failures stops the build.
+- A page that only uses `dbml-tables::` ships no diagram frame: only pages with
+  a `dbml::` block add `_dbml/` assets.
+- A `dbml-tables::` line inside a listing, example, comment or other delimited
+  block is left as text, so usage examples stay examples.
+
 ## Checking models
 
-Once every page is converted, every model a block names is checked by the same
-rules the frame itself draws by. Each finding is logged naming the page and the
+Once every page is converted, every model a `dbml::` block names is checked by
+the same rules the frame itself draws by. Each finding is logged naming the page and the
 block, `<page id>, block <n>: …`, where the page id is Antora's own
 (`component:ROOT:index.adoc`, with `version@` in front when the component has a version).
 

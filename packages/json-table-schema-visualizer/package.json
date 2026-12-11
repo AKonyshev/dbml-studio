@@ -11,7 +11,8 @@
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "react-konva": "^19.3.0",
-    "shared": "0.0.0"
+    "shared": "0.0.0",
+    "dbml-to-json-table-schema": "0.0.0"
   },
   "devDependencies": {
     "@chromatic-com/storybook": "^5.4.0",
