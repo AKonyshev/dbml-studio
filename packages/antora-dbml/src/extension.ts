@@ -383,7 +383,8 @@ export const createExtension = (vendorDir: string) =>
                       if (
                         source !== undefined &&
                         source.startsWith("dbml-tables::") &&
-                        !source.trimEnd().endsWith("]")
+                        (!source.includes("[") ||
+                          !source.trimEnd().endsWith("]"))
                       ) {
                         const line = block.getSourceLocation()?.getLineNumber();
                         const where =

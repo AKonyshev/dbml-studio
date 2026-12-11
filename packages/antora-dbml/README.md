@@ -87,7 +87,8 @@ as the caption, a three-column Name/Type/Description table from the fields, and
 a `#### Relations:` list. The generated text is static HTML, so site search,
 printing and anchors work as they do for manually written pages.
 
-It fills the section body only — the author writes the heading and any prose:
+Write the section heading and any prose, then put the directive in its own
+block, separated from paragraphs by a blank line. It fills the section body.
 
 ```asciidoc
 == Table reference

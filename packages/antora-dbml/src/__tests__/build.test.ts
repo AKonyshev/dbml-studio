@@ -625,24 +625,27 @@ describe("dbml-tables:: edge cases", () => {
     expect((site.read("docs/a.html").match(/<h3 id=/g) ?? []).length).toBe(2);
   });
 
-  it("warns about a malformed directive and leaves it as text", () => {
-    const site = build({
-      pages: { "a.adoc": "= A\n\ndbml-tables::shop\n" },
-      models: { "shop.dbml": MODEL_FILE },
-    });
+  it.each(["dbml-tables::shop", "dbml-tables::shop]"])(
+    "warns about a malformed directive %s and leaves it as text",
+    (directive) => {
+      const site = build({
+        pages: { "a.adoc": `= A\n\n${directive}\n` },
+        models: { "shop.dbml": MODEL_FILE },
+      });
 
-    expect(site.result.status).toBe(0);
-    expect(site.read("docs/a.html")).toContain("dbml-tables::shop");
-    expect(site.read("docs/a.html")).not.toContain("<h3 id=");
-    expect(
-      logLines(site).some(
-        (entry) =>
-          entry.msg.startsWith("docs:ROOT:a.adoc") &&
-          entry.msg.includes('malformed directive "dbml-tables::shop"') &&
-          entry.level === "warn",
-      ),
-    ).toBe(true);
-  });
+      expect(site.result.status).toBe(0);
+      expect(site.read("docs/a.html")).toContain(directive);
+      expect(site.read("docs/a.html")).not.toContain("<h3 id=");
+      expect(
+        logLines(site).some(
+          (entry) =>
+            entry.msg.startsWith("docs:ROOT:a.adoc") &&
+            entry.msg.includes(`malformed directive "${directive}"`) &&
+            entry.level === "warn",
+        ),
+      ).toBe(true);
+    },
+  );
 
   it.each([
     ["nope", "no model nope.dbml in the models folder"],
