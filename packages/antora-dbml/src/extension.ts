@@ -21,7 +21,6 @@ import {
   type Theme,
 } from "./config";
 import { createDescriber } from "./describe";
-import { scanDescriptionDirectives } from "./directives";
 import {
   findingMessage,
   runValidator,
@@ -52,34 +51,60 @@ interface PageFile {
   src: { component: string; version: string; module: string; relative: string };
   out?: { rootPath: string };
 }
+interface SourceCursor {
+  getLineNumber: () => number;
+}
+interface DocumentNode extends AsciiDocNode {
+  isNested: () => boolean;
+  getReader: () => {
+    getCursor: () => SourceCursor;
+    pushInclude: (
+      lines: string[],
+      file: undefined,
+      path: undefined,
+      line: number,
+      attrs: Record<string, unknown>,
+    ) => unknown;
+  };
+}
+interface AsciiDocNode {
+  getContext: () => string;
+  getDocument: () => DocumentNode;
+  getBlocks: () => AsciiDocNode[];
+  getSourceLines?: () => string[];
+  getSourceLocation: () => SourceCursor | undefined;
+}
 interface MacroDsl {
   named: (name: string) => void;
+  parseContentAs: (type: "raw") => void;
+  parseAttributes: (
+    parent: AsciiDocNode,
+    source: string,
+    options: { sub_attributes: true },
+  ) => Record<string, unknown>;
   process: (
     fn: (
-      parent: unknown,
+      parent: AsciiDocNode,
       target: string,
       attrs: Record<string, unknown>,
     ) => unknown,
   ) => void;
-  createBlock: (parent: unknown, context: "pass", source: string) => unknown;
-}
-interface ReaderLike {
-  readLines: () => string[];
-  pushInclude: (
-    data: string[],
-    file?: string,
-    path?: string,
-    lineno?: number,
-    attributes?: Record<string, unknown>,
+  createBlock: (
+    parent: AsciiDocNode,
+    context: "pass" | "paragraph",
+    source: string,
   ) => unknown;
 }
-interface PreprocessorDsl {
-  process: (fn: (doc: unknown, reader: ReaderLike) => void) => void;
+interface TreeProcessorDsl {
+  process: (fn: (doc: DocumentNode) => DocumentNode) => void;
 }
 interface Registry {
   blockMacro: (definition: (this: MacroDsl) => void) => void;
-  preprocessor: (definition: (this: PreprocessorDsl) => void) => void;
+  treeProcessor: (definition: (this: TreeProcessorDsl) => void) => void;
 }
+
+const isSectionContainer = (node: AsciiDocNode): boolean =>
+  ["document", "preamble", "section"].includes(node.getContext());
 
 const LOGGER = "antora-dbml";
 
@@ -294,57 +319,84 @@ export const createExtension = (vendorDir: string) =>
               });
             });
 
-            registry.preprocessor(function () {
-              this.process((_doc, reader) => {
-                const lines = reader.readLines();
-                const scan = scanDescriptionDirectives(lines);
-                const byLine = new Map(
-                  scan.directives.map((directive) => [
-                    directive.lineIndex,
-                    directive,
-                  ]),
-                );
-                const malformedByLine = new Map(
-                  scan.malformed.map((entry) => [entry.lineIndex, entry]),
-                );
-                const page = pageId(file.src);
-                const out: string[] = [];
-                let descriptionIndex = 0;
+            const page = pageId(file.src);
+            let descriptionIndex = 0;
+            registry.blockMacro(function () {
+              this.named("dbml-tables");
+              // Keep the original attribute list for examples in compound blocks.
+              this.parseContentAs("raw");
+              this.process((parent, target, attrs) => {
+                const attributes =
+                  typeof attrs.text === "string" ? attrs.text : "";
+                const doc = parent.getDocument();
+                const source = `dbml-tables::${target}[${attributes}]`;
 
-                lines.forEach((line, lineIndex) => {
-                  const malformed = malformedByLine.get(lineIndex);
+                // AsciiDoc table cells can have a nested document as their root.
+                if (doc.isNested() || !isSectionContainer(parent)) {
+                  return this.createBlock(parent, "paragraph", source);
+                }
 
-                  if (malformed !== undefined) {
-                    descriptionIndex += 1;
-                    logger.warn(
-                      `${page}, description block ${descriptionIndex}: malformed directive "${malformed.line.trim()}"`,
-                    );
-                    out.push(line);
-                    return;
-                  }
-
-                  const directive = byLine.get(lineIndex);
-
-                  if (directive === undefined) {
-                    out.push(line);
-                    return;
-                  }
-
-                  descriptionIndex += 1;
-                  out.push(
-                    "",
-                    ...describeBlock(
-                      file,
-                      descriptionIndex,
-                      directive.target,
-                      directive.tables,
-                      describe,
-                    ),
-                    "",
+                descriptionIndex += 1;
+                if (target.trim() === "") {
+                  logger.warn(
+                    `${page}, description block ${descriptionIndex}: malformed directive "${source}"`,
                   );
-                });
+                  return this.createBlock(parent, "paragraph", source);
+                }
 
-                reader.pushInclude(out, undefined, undefined, 1, {});
+                const parsed = this.parseAttributes(parent, attributes, {
+                  sub_attributes: true,
+                });
+                const lines = describeBlock(
+                  file,
+                  descriptionIndex,
+                  target,
+                  parseTables(parsed.tables),
+                  describe,
+                );
+
+                // The live reader lets the parser assign the same section IDs,
+                // nesting and captions as for pasted text.
+                const reader = doc.getReader();
+                const line = reader.getCursor().getLineNumber();
+                reader.pushInclude(
+                  ["", ...lines, ""],
+                  undefined,
+                  undefined,
+                  line,
+                  {},
+                );
+                return parent;
+              });
+            });
+
+            registry.treeProcessor(function () {
+              this.process((doc) => {
+                // Incomplete macro syntax is parsed as text. Warn only in the
+                // ordinary document flow and leave the paragraph intact.
+                const warnMalformed = (container: AsciiDocNode): void => {
+                  for (const block of container.getBlocks()) {
+                    if (isSectionContainer(block)) {
+                      warnMalformed(block);
+                    } else if (block.getContext() === "paragraph") {
+                      const source = block.getSourceLines?.()[0];
+                      if (
+                        source !== undefined &&
+                        source.startsWith("dbml-tables::") &&
+                        !source.trimEnd().endsWith("]")
+                      ) {
+                        const line = block.getSourceLocation()?.getLineNumber();
+                        const where =
+                          line === undefined ? page : `${page}, line ${line}`;
+                        logger.warn(
+                          `${where}: malformed directive "${source}"`,
+                        );
+                      }
+                    }
+                  }
+                };
+                if (!doc.isNested()) warnMalformed(doc);
+                return doc;
               });
             });
           },

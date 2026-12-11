@@ -78,6 +78,7 @@ interface Site {
   pages: Record<string, string>;
   models: Record<string, string>;
   attachments?: Record<string, string>;
+  partials?: Record<string, string>;
   asciidocAttributes?: Record<string, string>;
   settings?: Record<string, unknown>;
 }
@@ -119,6 +120,11 @@ const build = (site: Site): BuildResult => {
   for (const [name, text] of Object.entries(site.attachments ?? {})) {
     mkdirSync(path.dirname(path.join(attachments, name)), { recursive: true });
     writeFileSync(path.join(attachments, name), text);
+  }
+  const partials = path.join(path.dirname(pages), "partials");
+  mkdirSync(partials, { recursive: true });
+  for (const [name, text] of Object.entries(site.partials ?? {})) {
+    writeFileSync(path.join(partials, name), text);
   }
   mkdirSync(path.join(root, "models"), { recursive: true });
   cpSync(path.join(FIXTURES, "ui"), path.join(root, "ui"), { recursive: true });
@@ -422,6 +428,107 @@ describe("a site with dbml-tables:: directives", () => {
 describe("dbml-tables:: edge cases", () => {
   const MODEL_FILE = "Table shop_order {\n  id int\n}\n";
 
+  it("preserves header attributes in conditionals and includes on existing pages", () => {
+    const site = build({
+      pages: {
+        "a.adoc": [
+          "= A",
+          ":enabled:",
+          ":snippet: sample",
+          "",
+          "ifdef::enabled[]",
+          "Visible paragraph.",
+          "endif::[]",
+          "",
+          "ifndef::enabled[]",
+          "Invisible paragraph.",
+          "endif::[]",
+          "",
+          `include::partial\${snippet}.adoc[]`,
+        ].join("\n"),
+      },
+      partials: { "sample.adoc": "Content from the partial.\n" },
+      models: {},
+    });
+
+    expect(site.result.status).toBe(0);
+    const page = site.read("docs/a.html");
+    expect(page).toContain("Visible paragraph.");
+    expect(page).not.toContain("Invisible paragraph.");
+    expect(page).toContain("Content from the partial.");
+  });
+
+  it("expands descriptions under conditionals set in the document header", () => {
+    const site = build({
+      pages: {
+        "a.adoc":
+          "= A\n:enabled:\n\n== Description\n\nifdef::enabled[]\ndbml-tables::shop[]\nendif::[]\n",
+      },
+      models: { "shop.dbml": MODEL_FILE },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).toContain('<h3 id="_shop_order">');
+  });
+
+  it("reads only tables, with native attribute substitutions and boundaries", () => {
+    const site = build({
+      pages: {
+        "a.adoc": [
+          "= A",
+          ":selected: order",
+          "",
+          "== Diagram",
+          "",
+          "dbml::shop[tables={selected},height=320]",
+          "",
+          "== Description",
+          "",
+          'dbml-tables::shop[tables={selected},height=320,other-tables="ignored"]',
+          "",
+        ].join("\n"),
+        "b.adoc":
+          '= B\n\n== Description\n\ndbml-tables::shop[other-tables="ignored"]\n',
+        "c.adoc":
+          '= C\n\n== Description\n\ndbml-tables::shop[tables="order, customer"]\n',
+      },
+      models: { "shop.dbml": "Table shop.order {\n  id int\n}\n" },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).toContain("tables=order&amp;");
+    expect(site.read("docs/a.html")).toContain("Tables order</p>");
+    expect(site.read("docs/b.html")).not.toContain("Tables ignored");
+    expect(site.read("docs/c.html")).toContain("Tables order,customer</p>");
+  });
+
+  it("expands a directive after an indented literal divider", () => {
+    const site = build({
+      pages: {
+        "a.adoc":
+          "= A\n\n  ----\n  A divider in a literal paragraph.\n\n== Description\n\ndbml-tables::shop[]\n",
+      },
+      models: { "shop.dbml": MODEL_FILE },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).toContain('<h3 id="_shop_order">');
+  });
+
+  it("keeps a directive example in a table cell literal", () => {
+    const site = build({
+      pages: {
+        "a.adoc": '= A\n\n[cols="a"]\n|===\n|\ndbml-tables::missing[]\n|===\n',
+      },
+      models: {},
+      settings: { validate: "error" },
+    });
+
+    expect(site.result.status).toBe(0);
+    expect(site.read("docs/a.html")).toContain("dbml-tables::missing[]");
+    expect(logLines(site)).toEqual([]);
+  });
+
   it("expands a directive inside an attachment include", () => {
     const site = build({
       pages: {
@@ -440,6 +547,10 @@ describe("dbml-tables:: edge cases", () => {
   it.each([
     ["----", "----"],
     ["....", "...."],
+    ["++++", "++++"],
+    ["****", "****"],
+    ["____", "____"],
+    ["--", "--"],
     ["====", "===="],
     ["////", "////"],
     ["```", "```"],
@@ -526,32 +637,39 @@ describe("dbml-tables:: edge cases", () => {
     expect(
       logLines(site).some(
         (entry) =>
-          entry.msg.includes("description block 1: malformed directive") &&
+          entry.msg.startsWith("docs:ROOT:a.adoc") &&
+          entry.msg.includes('malformed directive "dbml-tables::shop"') &&
           entry.level === "warn",
       ),
     ).toBe(true);
   });
 
-  it("puts a caution and an error log in place of a missing model", () => {
-    const site = build({
-      pages: { "a.adoc": "= A\n\ndbml-tables::nope[]\n" },
-      models: {},
-    });
+  it.each([
+    ["nope", "no model nope.dbml in the models folder"],
+    ["../nope", "leaves the models folder"],
+  ])(
+    "logs an unresolved target %s even with validation off",
+    (target, problem) => {
+      const site = build({
+        pages: { "a.adoc": `= A\n\ndbml-tables::${target}[]\n` },
+        models: {},
+        settings: { validate: false },
+      });
 
-    expect(site.result.status).toBe(0);
-    expect(site.read("docs/a.html")).toContain("admonitionblock caution");
-    expect(site.read("docs/a.html")).toContain(
-      "no model nope.dbml in the models folder",
-    );
-    expect(
-      logLines(site).some(
-        (entry) =>
-          entry.msg.includes(
-            "docs:ROOT:a.adoc, description block 1: no model nope.dbml",
-          ) && entry.level === "error",
-      ),
-    ).toBe(true);
-  });
+      expect(site.result.status).toBe(0);
+      const page = site.read("docs/a.html");
+      expect(page).toContain("admonitionblock caution");
+      expect(page).toContain(problem);
+      expect(logLines(site)).toEqual([
+        expect.objectContaining({
+          level: "error",
+          msg: expect.stringMatching(
+            /^docs:ROOT:a\.adoc, description block 1:/,
+          ),
+        }),
+      ]);
+    },
+  );
 
   it("puts a caution for an unresolved tables= name", () => {
     const site = build({

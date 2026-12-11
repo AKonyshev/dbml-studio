@@ -16,8 +16,9 @@
 
 - A description is checked while it is generated: a missing model, a parse
   error or an unresolved `tables=` name becomes a caution block in the page and
-  is logged and counted by the `validate` mode. A page that uses only
-  `dbml-tables::` ships no `_dbml/` frame.
+  is counted when `validate: error` is set. Missing or outside-folder models
+  always log an error. Parse and table-selection errors follow `validate`.
+  A site that uses only `dbml-tables::` ships no `_dbml/` frame.
 - The vendored `validate.mjs` answers a backward-compatible `describe` job
   beside its validation job; the MkDocs plugin's contract is unchanged.
 

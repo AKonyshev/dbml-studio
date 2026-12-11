@@ -80,3 +80,27 @@ test("escapes a pipe in a cell and collapses newlines in notes", () => {
   expect(out).toContain("| id | uuid | a \\| b c\n");
   expect(out).not.toContain("a | b c");
 });
+
+test("escapes table delimiters in field names and types", () => {
+  const field = {
+    ...tables[0].fields[0],
+    name: "order|number",
+    type: { type_name: "custom|type", is_enum: false },
+  };
+  const out = generateTableReference([{ ...tables[0], fields: [field] }], [], {
+    labels,
+  });
+
+  expect(out).toContain("| order\\|number | custom\\|type | Primary key\n");
+});
+
+test.each(["", " \n "])(
+  "uses a fallback caption for a blank note %p",
+  (note) => {
+    const out = generateTableReference([{ ...tables[0], note }], [], {
+      labels,
+    });
+
+    expect(out).toContain(".No description\n|===\n");
+  },
+);

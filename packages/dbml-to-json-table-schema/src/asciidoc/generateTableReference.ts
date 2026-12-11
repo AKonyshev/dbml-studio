@@ -44,12 +44,13 @@ export const generateTableReference = (
   tables.forEach((table) => {
     asciidoc += `=== ${table.name}\n`;
     asciidoc += '[cols="1,1,1", options="header"]\n';
-    asciidoc += `.${oneLine(table.note ?? labels.noDescription)}\n`;
+    const caption = oneLine(table.note ?? "");
+    asciidoc += `.${caption === "" ? labels.noDescription : caption}\n`;
     asciidoc += "|===\n";
     asciidoc += `${labels.columns}\n`;
 
     table.fields.forEach((field) => {
-      asciidoc += `| ${field.name} | ${field.type.type_name} | ${cellText(field.note)}\n`;
+      asciidoc += `| ${cellText(field.name)} | ${cellText(field.type.type_name)} | ${cellText(field.note)}\n`;
     });
 
     asciidoc += "|===\n";

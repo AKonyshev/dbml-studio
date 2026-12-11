@@ -114,12 +114,13 @@ dbml-tables::shop[]
 
 - **target** — the same model path rules as `dbml::`; `.dbml` is added when the
   target does not end in it.
-- **`tables`** — an optional slice, same full/short-name rules as `dbml::`.
-- A target that leaves the folder, a model that does not parse, or a `tables=`
-  name that does not resolve is drawn as a caution block in place of the
-  section body, with a log line naming the page and description block. Its
-  severity follows `validate`, as the diagram's findings do; `validate: error`
-  fails the build and counts the problem once.
+- **`tables`** — an optional slice, with the same full/short-name rules as
+  `dbml::`. Quote a list, for example `tables="orders, customers"`.
+- A missing model, a model path outside the configured folder, a parse error,
+  or an unresolved `tables=` name puts a caution block in place of the
+  description. Missing models and paths outside the folder always log an error.
+  Parse and table-selection errors follow `validate`. With `validate: error`
+  any of these failures stops the build.
 - A page that only uses `dbml-tables::` ships no diagram frame: only pages with
   a `dbml::` block add `_dbml/` assets.
 - A `dbml-tables::` line inside a listing, example, comment or other delimited
