@@ -4,6 +4,12 @@ All notable changes to the "dbml-studio" extension will be documented in this fi
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
+## [1.4.1] - 2026-12-11
+
+### Fixed
+
+- DBML files with PostgreSQL GIN indexes open in the diagram view. The visualizer keeps the index type as written in the file.
+
 ## [1.4.0] - 2026-10-13
 
 ### Added
